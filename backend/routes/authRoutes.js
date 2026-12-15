@@ -13,7 +13,6 @@ const router = express.Router();
 // ==========================================
 
 async function createAcademicAccount(req, res, role) {
-  // Determine which academic table and ID to use
   const idField = role === "student" ? "student_id" : "instructor_id";
   const table = role === "student" ? "students" : "instructors";
 
@@ -45,10 +44,8 @@ async function createAcademicAccount(req, res, role) {
   let transactionStarted = false;
 
   try {
-    // Get a dedicated database connection
     connection = await db.getConnection();
 
-    // Start transaction
     await connection.beginTransaction();
     transactionStarted = true;
 
@@ -61,7 +58,6 @@ async function createAcademicAccount(req, res, role) {
       [academicId],
     );
 
-    // Check whether academic record exists
     if (records.length === 0) {
       await connection.rollback();
       transactionStarted = false;
@@ -74,7 +70,6 @@ async function createAcademicAccount(req, res, role) {
 
     const academicRecord = records[0];
 
-    // Check whether email exists
     if (!academicRecord.email) {
       await connection.rollback();
       transactionStarted = false;
@@ -124,7 +119,6 @@ async function createAcademicAccount(req, res, role) {
     // Hash password using bcrypt
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Link account with the correct academic record
     const studentId = role === "student" ? academicId : null;
     const instructorId = role === "teacher" ? academicId : null;
 
@@ -136,7 +130,6 @@ async function createAcademicAccount(req, res, role) {
       [email, passwordHash, studentId, instructorId, role],
     );
 
-    // Save transaction permanently
     await connection.commit();
     transactionStarted = false;
 
@@ -152,7 +145,6 @@ async function createAcademicAccount(req, res, role) {
       },
     });
   } catch (error) {
-    // Rollback if transaction is still active
     if (connection && transactionStarted) {
       try {
         await connection.rollback();
@@ -161,7 +153,6 @@ async function createAcademicAccount(req, res, role) {
       }
     }
 
-    // Handle duplicate database entries
     if (error.code === "ER_DUP_ENTRY") {
       return res.status(409).json({
         success: false,
@@ -176,7 +167,6 @@ async function createAcademicAccount(req, res, role) {
       message: "Failed to create academic account.",
     });
   } finally {
-    // Always release database connection
     if (connection) {
       connection.release();
     }
@@ -189,10 +179,8 @@ async function createAcademicAccount(req, res, role) {
 
 router.post("/login", async (req, res) => {
   try {
-    // 1. Get email and password
     const { email, password } = req.body;
 
-    // 2. Validate input
     if (!email || !password) {
       return res.status(400).json({
         success: false,
@@ -200,7 +188,7 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    // 3. Find user by email
+    // Find user by email
     const [users] = await db.execute(
       `SELECT user_id, email, password_hash, role,
               student_id, instructor_id, is_active
@@ -209,7 +197,6 @@ router.post("/login", async (req, res) => {
       [email],
     );
 
-    // 4. Check if user exists
     if (users.length === 0) {
       return res.status(401).json({
         success: false,
@@ -219,7 +206,6 @@ router.post("/login", async (req, res) => {
 
     const user = users[0];
 
-    // 5. Check account status
     if (!user.is_active) {
       return res.status(403).json({
         success: false,
@@ -227,7 +213,7 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    // 6. Verify password
+    // Verify password
     const isPasswordCorrect = await bcrypt.compare(
       password,
       user.password_hash,
@@ -240,35 +226,34 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    // 7. Generate random session token
+    // Generate random session token
     const sessionToken = crypto.randomBytes(32).toString("hex");
 
-    // 8. Hash session token using SHA-256
+    // Hash session token using SHA-256
     const tokenHash = crypto
       .createHash("sha256")
       .update(sessionToken)
       .digest("hex");
 
-    // 9. Session expiry: 7 days
+    // Session expiry: 7 days
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    // 10. Save session in database
+    // Save session in database
     await db.execute(
       `INSERT INTO sessions (user_id, token_hash, expires_at)
        VALUES (?, ?, ?)`,
       [user.user_id, tokenHash, expiresAt],
     );
 
-    // 11. Send HttpOnly cookie
+    // Send HttpOnly cookie
     res.cookie("session_token", sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000,
       path: "/",
     });
 
-    // 12. Return successful response
     res.status(200).json({
       success: true,
       message: "Login successful",
@@ -308,27 +293,24 @@ router.get("/me", requireAuth, (req, res) => {
 
 router.post("/logout", requireAuth, async (req, res) => {
   try {
-    // 1. Get session token from cookie
     const sessionToken = req.cookies.session_token;
 
-    // 2. Hash session token
     const tokenHash = crypto
       .createHash("sha256")
       .update(sessionToken)
       .digest("hex");
 
-    // 3. Delete current session from database
+    // Delete current session from database
     await db.execute("DELETE FROM sessions WHERE token_hash = ?", [tokenHash]);
 
-    // 4. Clear browser cookie
+    // Clear browser cookie
     res.clearCookie("session_token", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
       path: "/",
     });
 
-    // 5. Return logout response
     res.status(200).json({
       success: true,
       message: "Logout successful",

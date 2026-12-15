@@ -11,3 +11,5 @@ build/
 .vercel/
 coverage/
 student-cookies.txt
+cookies.txt
+**/cookies.txt

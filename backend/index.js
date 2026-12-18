@@ -20,7 +20,8 @@ const app = express();
 // Middleware
 const allowedOrigins = [
   "http://localhost:3000",
-  process.env.FRONTEND_URL,
+  "https://ums-project-wolfalpha.vercel.app",
+  process.env.FRONTEND_URL?.replace(/\/$/, ""),
 ].filter(Boolean);
 
 app.use(
@@ -30,13 +31,19 @@ app.use(
         return callback(null, true);
       }
 
+      console.error("Blocked CORS Origin:", origin);
       return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    optionsSuccessStatus: 204,
   }),
 );
+
 app.use(express.json());
 app.use(cookieParser());
+
 app.use("/api/auth", authRoutes);
 
 // Test route

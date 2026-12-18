@@ -524,7 +524,7 @@ const AdminSettings = () => {
                     </p>
                   </div>
                 )}
-                ;
+
                 <div className="space-y-5">
                   <div>
                     <label className={labelStyle}>Admin Email</label>

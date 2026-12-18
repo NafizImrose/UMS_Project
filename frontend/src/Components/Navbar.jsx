@@ -119,12 +119,6 @@ export default function Navbar({ onMenuClick }) {
       {/* Right Side: Notification + Profile */}
       <div className="flex items-center gap-3 sm:gap-5">
         {/* Notification Button */}
-        <button className="relative rounded-full p-2 text-gray-500 transition hover:bg-indigo-50 hover:text-indigo-600">
-          <Bell size={21} />
-
-          {/* Notification Indicator */}
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white"></span>
-        </button>
 
         {/* Profile Dropdown */}
         <div className="relative">

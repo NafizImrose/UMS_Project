@@ -15,32 +15,32 @@ import {
 const menuItems = [
   {
     name: "Dashboard",
-    href: "/teacher",
+    href: "/teachers",
     icon: LayoutDashboard,
   },
   {
     name: "My Courses",
-    href: "/teacher/courses",
+    href: "/teachers/courses",
     icon: BookOpen,
   },
   {
     name: "My Sections",
-    href: "/teacher/sections",
+    href: "/teachers/sections",
     icon: Layers,
   },
   {
     name: "Attendance",
-    href: "/teacher/attendance",
+    href: "/teachers/attendance",
     icon: ClipboardCheck,
   },
   {
     name: "Student Results",
-    href: "/teacher/results",
+    href: "/teachers/results",
     icon: GraduationCap,
   },
   {
     name: "My Profile",
-    href: "/teacher/profile",
+    href: "/teachers/profile",
     icon: UserRound,
   },
 ];
@@ -87,9 +87,10 @@ export default function TeacherSidebar({ mobileOpen, onClose }) {
             const Icon = item.icon;
 
             const isActive =
-              item.href === "/teacher"
-                ? pathname === "/teacher"
-                : pathname.startsWith(item.href);
+              item.href === "/teachers"
+                ? pathname === "/teachers"
+                : pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
 
             return (
               <Link

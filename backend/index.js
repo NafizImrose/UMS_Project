@@ -112,6 +112,7 @@ app.get("/userinfo", requireAuth, async (req, res) => {
 
   res.status(200).json({
     success: true,
+    userId: userId,
     user_name: email,
     role: role,
   });
@@ -1156,6 +1157,811 @@ app.get("/student-profile", requireAuth, async (req, res) => {
     });
   }
 });
+
+// Teacher Dashboard API
+app.get("/teacher-dashboard", requireAuth, async (req, res) => {
+  try {
+    // Only teachers can access this API
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Teachers only.",
+      });
+    }
+
+    const userId = req.user.user_id;
+
+    // Get logged-in teacher's instructor ID
+    const [teacherAccount] = await db.execute(
+      `SELECT instructor_id
+       FROM user_accounts
+       WHERE user_id = ? AND role = 'teacher'`,
+      [userId],
+    );
+
+    if (teacherAccount.length === 0 || !teacherAccount[0].instructor_id) {
+      return res.status(404).json({
+        success: false,
+        message: "Teacher account not found.",
+      });
+    }
+
+    const instructorId = teacherAccount[0].instructor_id;
+
+    // Get teacher's dashboard statistics
+    const [statistics] = await db.execute(
+      `SELECT
+         COUNT(DISTINCT s.course_id) AS totalCourses,
+         COUNT(DISTINCT s.section_id) AS totalSections,
+         COUNT(DISTINCT e.student_id) AS totalStudents
+       FROM sections AS s
+       LEFT JOIN enrollments AS e
+         ON s.section_id = e.section_id
+       WHERE s.instructor_id = ?`,
+      [instructorId],
+    );
+
+    // Get assigned sections with course and student information
+    const [allSections] = await db.execute(
+      `SELECT
+         s.section_id,
+         s.schedule,
+         s.room,
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit,
+         COUNT(DISTINCT e.student_id) AS student_count
+       FROM sections AS s
+       JOIN courses AS c
+         ON s.course_id = c.course_id
+       LEFT JOIN enrollments AS e
+         ON s.section_id = e.section_id
+       WHERE s.instructor_id = ?
+       GROUP BY
+         s.section_id,
+         s.schedule,
+         s.room,
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit
+       ORDER BY c.course_code`,
+      [instructorId],
+    );
+
+    // Bangladesh local weekday
+    const today = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Dhaka",
+      weekday: "long",
+    }).format(new Date());
+
+    const dayAliases = {
+      Sunday: ["Sunday", "Sun"],
+      Monday: ["Monday", "Mon"],
+      Tuesday: ["Tuesday", "Tue", "Tues"],
+      Wednesday: ["Wednesday", "Wed"],
+      Thursday: ["Thursday", "Thu", "Thur", "Thurs"],
+      Friday: ["Friday", "Fri"],
+      Saturday: ["Saturday", "Sat"],
+    };
+
+    // Match full or abbreviated weekday names in schedule
+    const todayClasses = allSections.filter((item) => {
+      if (!item.schedule) return false;
+
+      const schedule = String(item.schedule);
+
+      return dayAliases[today].some((day) => {
+        const escapedDay = day.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(`(^|[^a-z])${escapedDay}([^a-z]|$)`, "i");
+        return regex.test(schedule);
+      });
+    });
+
+    // Get teacher name
+    const [teacherInfo] = await db.execute(
+      `SELECT instructor_name
+       FROM instructors
+       WHERE instructor_id = ?`,
+      [instructorId],
+    );
+
+    return res.status(200).json({
+      success: true,
+      teacherName: teacherInfo[0]?.instructor_name || null,
+      today,
+      statistics: {
+        totalCourses: Number(statistics[0].totalCourses),
+        totalSections: Number(statistics[0].totalSections),
+        totalStudents: Number(statistics[0].totalStudents),
+        todayClasses: todayClasses.length,
+      },
+      todayClasses,
+      allSections,
+    });
+  } catch (error) {
+    console.error("Teacher Dashboard Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load teacher dashboard.",
+    });
+  }
+});
+
+// Teacher Assigned Courses API
+app.get("/teacher-courses", requireAuth, async (req, res) => {
+  try {
+    // Only teachers can access
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Teachers only.",
+      });
+    }
+
+    const userId = req.user.user_id;
+
+    // Get instructor ID from logged-in account
+    const [teacherAccount] = await db.execute(
+      `SELECT instructor_id
+       FROM user_accounts
+       WHERE user_id = ? AND role = 'teacher'`,
+      [userId],
+    );
+
+    if (teacherAccount.length === 0 || !teacherAccount[0].instructor_id) {
+      return res.status(404).json({
+        success: false,
+        message: "Teacher account not found.",
+      });
+    }
+
+    const instructorId = teacherAccount[0].instructor_id;
+
+    // Get unique courses assigned to this teacher
+    const [courses] = await db.execute(
+      `SELECT
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit,
+         c.description,
+         d.department_name
+       FROM sections AS s
+       INNER JOIN courses AS c
+         ON s.course_id = c.course_id
+       LEFT JOIN departments AS d
+         ON c.department_id = d.department_id
+       WHERE s.instructor_id = ?
+       GROUP BY
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit,
+         c.description,
+         d.department_name
+       ORDER BY c.course_code ASC`,
+      [instructorId],
+    );
+
+    return res.status(200).json({
+      success: true,
+      totalCourses: courses.length,
+      courses,
+    });
+  } catch (error) {
+    console.error("Teacher Courses Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch teacher courses.",
+    });
+  }
+});
+//Teacher section api
+app.get("/teacher-sections", requireAuth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied",
+      });
+    }
+
+    const [instructors] = await db.query(
+      `SELECT instructor_id
+       FROM user_accounts
+       WHERE user_id = ? AND role = 'teacher'`,
+      [req.user.user_id],
+    );
+
+    if (!instructors.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Teacher account not found",
+      });
+    }
+
+    const instructorId = instructors[0].instructor_id;
+
+    const [sections] = await db.query(
+      `SELECT
+         s.section_id,
+         s.schedule,
+         s.room,
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit,
+         COUNT(DISTINCT e.student_id) AS student_count
+       FROM sections AS s
+       INNER JOIN courses AS c
+         ON s.course_id = c.course_id
+       LEFT JOIN enrollments AS e
+         ON s.section_id = e.section_id
+       WHERE s.instructor_id = ?
+       GROUP BY
+         s.section_id,
+         s.schedule,
+         s.room,
+         c.course_id,
+         c.course_code,
+         c.course_name,
+         c.credit
+       ORDER BY c.course_code ASC, s.section_id ASC`,
+      [instructorId],
+    );
+
+    const totalStudents = new Set(
+      sections.flatMap((section) => {
+        return [];
+      }),
+    );
+
+    const [studentCount] = await db.query(
+      `SELECT COUNT(DISTINCT e.student_id) AS total_students
+       FROM sections AS s
+       INNER JOIN enrollments AS e
+         ON s.section_id = e.section_id
+       WHERE s.instructor_id = ?`,
+      [instructorId],
+    );
+
+    res.json({
+      success: true,
+      totalSections: sections.length,
+      totalStudents: studentCount[0].total_students,
+      sections,
+    });
+  } catch (error) {
+    console.error("Teacher Sections Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load teacher sections",
+    });
+  }
+});
+
+// ==========================================
+// TEACHER ATTENDANCE - GET STUDENTS
+// ==========================================
+
+app.get("/teacher-attendance/:sectionId", requireAuth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied",
+      });
+    }
+
+    const { sectionId } = req.params;
+    const { date } = req.query;
+
+    if (!Number.isInteger(Number(sectionId)) || !date) {
+      return res.status(400).json({
+        success: false,
+        message: "Section and attendance date are required",
+      });
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid attendance date",
+      });
+    }
+
+    const [teachers] = await db.query(
+      `SELECT instructor_id
+       FROM user_accounts
+       WHERE user_id = ? AND role = 'teacher'`,
+      [req.user.user_id],
+    );
+
+    if (!teachers.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Teacher account not found",
+      });
+    }
+
+    const instructorId = teachers[0].instructor_id;
+
+    const [students] = await db.query(
+      `SELECT
+         e.enrollment_id,
+         st.student_id,
+         st.student_number,
+         st.student_name,
+         a.status AS attendance_status
+       FROM sections AS s
+       INNER JOIN enrollments AS e
+         ON s.section_id = e.section_id
+       INNER JOIN students AS st
+         ON e.student_id = st.student_id
+       LEFT JOIN attendance AS a
+         ON e.enrollment_id = a.enrollment_id
+         AND a.attendance_date = ?
+       WHERE s.section_id = ?
+         AND s.instructor_id = ?
+       ORDER BY st.student_number ASC`,
+      [date, sectionId, instructorId],
+    );
+
+    res.json({
+      success: true,
+      totalStudents: students.length,
+      students,
+    });
+  } catch (error) {
+    console.error("Teacher Attendance Fetch Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load students",
+    });
+  }
+});
+
+// ==========================================
+// TEACHER ATTENDANCE - SAVE ATTENDANCE
+// ==========================================
+
+app.post("/teacher-attendance", requireAuth, async (req, res) => {
+  let connection;
+
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied",
+      });
+    }
+
+    const { sectionId, attendanceDate, records } = req.body;
+
+    const allowedStatuses = ["Present", "Absent", "Late", "Excused"];
+
+    if (
+      !Number.isInteger(Number(sectionId)) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate || "") ||
+      !Array.isArray(records) ||
+      records.length === 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid attendance data",
+      });
+    }
+
+    const invalidRecord = records.some(
+      (record) =>
+        !Number.isInteger(Number(record.enrollment_id)) ||
+        !allowedStatuses.includes(record.status),
+    );
+
+    if (invalidRecord) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student attendance status",
+      });
+    }
+
+    const enrollmentIds = records.map((record) => Number(record.enrollment_id));
+
+    if (new Set(enrollmentIds).size !== enrollmentIds.length) {
+      return res.status(400).json({
+        success: false,
+        message: "Duplicate enrollment records found",
+      });
+    }
+
+    const [teachers] = await db.query(
+      `SELECT instructor_id
+       FROM user_accounts
+       WHERE user_id = ? AND role = 'teacher'`,
+      [req.user.user_id],
+    );
+
+    if (!teachers.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Teacher account not found",
+      });
+    }
+
+    const instructorId = teachers[0].instructor_id;
+
+    // Verify that all submitted enrollments belong to this teacher's section.
+    const [validEnrollments] = await db.query(
+      `SELECT e.enrollment_id
+       FROM enrollments AS e
+       INNER JOIN sections AS s
+         ON e.section_id = s.section_id
+       WHERE s.section_id = ?
+         AND s.instructor_id = ?
+         AND e.enrollment_id IN (?)`,
+      [sectionId, instructorId, enrollmentIds],
+    );
+
+    if (validEnrollments.length !== enrollmentIds.length) {
+      return res.status(403).json({
+        success: false,
+        message: "Some students do not belong to your section",
+      });
+    }
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    for (const record of records) {
+      const enrollmentId = Number(record.enrollment_id);
+
+      const [existing] = await connection.query(
+        `SELECT attendance_id
+         FROM attendance
+         WHERE enrollment_id = ?
+           AND attendance_date = ?`,
+        [enrollmentId, attendanceDate],
+      );
+
+      if (existing.length > 0) {
+        // Update existing attendance.
+        await connection.query(
+          `UPDATE attendance
+           SET status = ?
+           WHERE enrollment_id = ?
+             AND attendance_date = ?`,
+          [record.status, enrollmentId, attendanceDate],
+        );
+      } else {
+        // Insert new attendance.
+        await connection.query(
+          `INSERT INTO attendance
+           (enrollment_id, attendance_date, status)
+           VALUES (?, ?, ?)`,
+          [enrollmentId, attendanceDate, record.status],
+        );
+      }
+    }
+
+    await connection.commit();
+
+    res.json({
+      success: true,
+      message: "Attendance saved successfully",
+      totalSaved: records.length,
+    });
+  } catch (error) {
+    if (connection) {
+      await connection.rollback();
+    }
+
+    console.error("Teacher Attendance Save Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save attendance",
+    });
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
+
+// ==========================================
+// TEACHER RESULTS API
+// ==========================================
+
+// GET: নির্দিষ্ট section-এর students এবং saved results
+app.get(
+  "/teacher-results/:sectionId",
+  requireAuth,
+  authorizeRoles("teacher"),
+  async (req, res) => {
+    try {
+      const sectionId = Number(req.params.sectionId);
+
+      if (!Number.isInteger(sectionId) || sectionId <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid section ID",
+        });
+      }
+
+      const [teachers] = await db.execute(
+        `SELECT instructor_id
+         FROM user_accounts
+         WHERE user_id = ? AND role = 'teacher'`,
+        [req.user.user_id],
+      );
+
+      if (!teachers.length) {
+        return res.status(404).json({
+          success: false,
+          message: "Teacher account not found",
+        });
+      }
+
+      const instructorId = teachers[0].instructor_id;
+
+      const [sections] = await db.execute(
+        `SELECT section_id
+         FROM sections
+         WHERE section_id = ? AND instructor_id = ?`,
+        [sectionId, instructorId],
+      );
+
+      if (!sections.length) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not assigned to this section",
+        });
+      }
+
+      const [students] = await db.execute(
+        `SELECT
+            e.enrollment_id,
+            st.student_id,
+            st.student_number,
+            st.student_name,
+            r.result_id,
+            r.marks,
+            r.grade,
+            r.remarks
+         FROM enrollments e
+         JOIN students st
+           ON st.student_id = e.student_id
+         LEFT JOIN results r
+           ON r.enrollment_id = e.enrollment_id
+         WHERE e.section_id = ?
+         ORDER BY st.student_name ASC`,
+        [sectionId],
+      );
+
+      return res.json({
+        success: true,
+        totalStudents: students.length,
+        students,
+      });
+    } catch (error) {
+      console.error("GET Teacher Results Error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to load results",
+      });
+    }
+  },
+);
+
+// POST: Save অথবা Update results
+app.post(
+  "/teacher-results",
+  requireAuth,
+  authorizeRoles("teacher"),
+  async (req, res) => {
+    try {
+      const { sectionId, records } = req.body;
+
+      if (
+        !Number.isInteger(Number(sectionId)) ||
+        Number(sectionId) <= 0 ||
+        !Array.isArray(records) ||
+        records.length === 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Section and result records are required",
+        });
+      }
+
+      const [teachers] = await db.execute(
+        `SELECT instructor_id
+         FROM user_accounts
+         WHERE user_id = ? AND role = 'teacher'`,
+        [req.user.user_id],
+      );
+
+      if (!teachers.length) {
+        return res.status(404).json({
+          success: false,
+          message: "Teacher account not found",
+        });
+      }
+
+      const instructorId = teachers[0].instructor_id;
+
+      const [sections] = await db.execute(
+        `SELECT section_id
+         FROM sections
+         WHERE section_id = ? AND instructor_id = ?`,
+        [Number(sectionId), instructorId],
+      );
+
+      if (!sections.length) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not assigned to this section",
+        });
+      }
+
+      // Validate and save each student's result
+      for (const record of records) {
+        const enrollmentId = Number(record.enrollment_id);
+        const marks = Number(record.marks);
+        const grade =
+          record.grade === "" || record.grade == null
+            ? null
+            : String(record.grade).trim();
+
+        const remarks =
+          record.remarks === "" || record.remarks == null
+            ? null
+            : String(record.remarks).trim();
+
+        if (
+          !Number.isInteger(enrollmentId) ||
+          enrollmentId <= 0 ||
+          record.marks === "" ||
+          record.marks == null ||
+          !Number.isFinite(marks) ||
+          marks < 0 ||
+          marks > 100
+        ) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Invalid enrollment ID or marks. Marks must be between 0 and 100.",
+          });
+        }
+
+        if (grade !== null && grade.length > 5) {
+          return res.status(400).json({
+            success: false,
+            message: "Grade cannot exceed 5 characters",
+          });
+        }
+
+        if (remarks !== null && remarks.length > 100) {
+          return res.status(400).json({
+            success: false,
+            message: "Remarks cannot exceed 100 characters",
+          });
+        }
+
+        // Confirm that enrollment belongs to this teacher's section
+        const [enrollments] = await db.execute(
+          `SELECT e.enrollment_id
+           FROM enrollments e
+           JOIN sections s
+             ON s.section_id = e.section_id
+           WHERE e.enrollment_id = ?
+             AND s.section_id = ?
+             AND s.instructor_id = ?`,
+          [enrollmentId, Number(sectionId), instructorId],
+        );
+
+        if (!enrollments.length) {
+          return res.status(403).json({
+            success: false,
+            message: "An enrollment does not belong to your assigned section",
+          });
+        }
+
+        // enrollment_id is UNIQUE, so existing result gets updated
+        await db.execute(
+          `INSERT INTO results
+             (enrollment_id, marks, grade, remarks)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             marks = VALUES(marks),
+             grade = VALUES(grade),
+             remarks = VALUES(remarks)`,
+          [enrollmentId, marks, grade, remarks],
+        );
+      }
+
+      return res.json({
+        success: true,
+        message: "Results saved successfully",
+      });
+    } catch (error) {
+      console.error("POST Teacher Results Error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to save results",
+      });
+    }
+  },
+);
+
+// ==========================================
+// TEACHER PROFILE API
+// ==========================================
+
+// GET: Logged-in teacher profile
+app.get(
+  "/teacher-profile",
+  requireAuth,
+  authorizeRoles("teacher"),
+  async (req, res) => {
+    try {
+      const [rows] = await db.execute(
+        `SELECT
+            i.instructor_id,
+            i.instructor_name,
+            COALESCE(i.email, ua.email) AS email,
+            i.phone,
+            i.designation,
+            d.department_name
+         FROM user_accounts ua
+         INNER JOIN instructors i
+           ON i.instructor_id = ua.instructor_id
+         LEFT JOIN departments d
+           ON d.department_id = i.department_id
+         WHERE ua.user_id = ?
+           AND ua.role = 'teacher'
+         LIMIT 1`,
+        [req.user.user_id],
+      );
+
+      if (rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Teacher profile not found",
+        });
+      }
+
+      const teacher = rows[0];
+
+      return res.json({
+        success: true,
+        profile: {
+          name: teacher.instructor_name || "",
+          teacherId: teacher.instructor_id || "",
+          email: teacher.email || "",
+          phone: teacher.phone || "",
+          department: teacher.department_name || "",
+          designation: teacher.designation || "",
+        },
+      });
+    } catch (error) {
+      console.error("Teacher Profile Error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to load teacher profile",
+      });
+    }
+  },
+);
 
 // Database connection test এবং server চালু
 async function startServer() {

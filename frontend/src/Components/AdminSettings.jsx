@@ -20,6 +20,7 @@ const AdminSettings = () => {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [userEmail, setUserEmail] = useState("N/A");
+  const [superAdmin, setSuperAdmin] = useState(0);
 
   // Email change form
   const [emailData, setEmailData] = useState({
@@ -63,6 +64,7 @@ const AdminSettings = () => {
         }
 
         setUserEmail(data.user_name);
+        setSuperAdmin(data.userId);
         setEmailData((prev) => ({
           ...prev,
           currentEmail: data.user_name,
@@ -269,6 +271,7 @@ const AdminSettings = () => {
     { id: "removeAdmin", label: "Remove Admin", icon: UserMinus },
   ];
 
+  const isSuperAdmin = Number(superAdmin) === 1;
   return (
     <div className="min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
@@ -295,7 +298,7 @@ const AdminSettings = () => {
 
           <div className="ml-auto">
             <span className="px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-xs font-semibold">
-              Super Admin
+              {isSuperAdmin ? "Super Admin" : "Admin"}
             </span>
           </div>
         </div>
@@ -504,20 +507,30 @@ const AdminSettings = () => {
                     Create a new admin account for SEUportal.
                   </p>
                 </div>
+                {isSuperAdmin ? (
+                  <div className="bg-purple-50 border border-purple-100 rounded-xl p-4 mb-6 flex gap-3">
+                    <Users className="text-purple-700 shrink-0" size={21} />
+                    <p className="text-sm text-purple-800">
+                      The new administrator will get access to the admin panel.
+                      Only create accounts for trusted people.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="bg-red-50 border border-red-100 rounded-xl p-4 mb-6 flex gap-3">
+                    <ShieldAlert className="text-red-600 shrink-0" size={21} />
 
-                <div className="bg-purple-50 border border-purple-100 rounded-xl p-4 mb-6 flex gap-3">
-                  <Users className="text-purple-700 shrink-0" size={21} />
-                  <p className="text-sm text-purple-800">
-                    The new administrator will get access to the admin panel.
-                    Only create accounts for trusted people.
-                  </p>
-                </div>
-
+                    <p className="text-sm text-red-800">
+                      Only Super Admin can access this process
+                    </p>
+                  </div>
+                )}
+                ;
                 <div className="space-y-5">
                   <div>
                     <label className={labelStyle}>Admin Email</label>
                     <input
                       type="email"
+                      disabled={!isSuperAdmin}
                       placeholder="newadmin@seu.edu.bd"
                       value={adminData.email}
                       onChange={(e) =>
@@ -534,6 +547,7 @@ const AdminSettings = () => {
                     <label className={labelStyle}>Temporary Password</label>
                     <div className="relative">
                       <input
+                        disabled={!isSuperAdmin}
                         type={showAdminPassword ? "text" : "password"}
                         placeholder="Set temporary password"
                         value={adminData.password}
@@ -547,6 +561,7 @@ const AdminSettings = () => {
                       />
                       <button
                         type="button"
+                        disabled={!isSuperAdmin}
                         onClick={() => setShowAdminPassword(!showAdminPassword)}
                         className="absolute cursor-pointer right-4 top-3.5 text-gray-400"
                       >
@@ -563,6 +578,7 @@ const AdminSettings = () => {
                     <label className={labelStyle}>Confirm Password</label>
                     <input
                       type="password"
+                      disabled={!isSuperAdmin}
                       placeholder="Confirm temporary password"
                       value={adminData.confirmPassword}
                       onChange={(e) =>
@@ -575,9 +591,9 @@ const AdminSettings = () => {
                     />
                   </div>
                 </div>
-
                 <button
                   type="submit"
+                  disabled={!isSuperAdmin}
                   className="mt-7 cursor-pointer px-6 py-3 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-semibold transition"
                 >
                   <span className="flex items-center gap-2">
@@ -602,9 +618,11 @@ const AdminSettings = () => {
                 {/* Warning Message */}
                 <div className="bg-red-50 border border-red-100 rounded-xl p-4 mb-6 flex gap-3">
                   <ShieldAlert className="text-red-600 shrink-0" size={21} />
+
                   <p className="text-sm text-red-800">
-                    This action will revoke the selected administrators access.
-                    Please verify your identity before proceeding.
+                    {!isSuperAdmin
+                      ? "Only Super Admin can access this process."
+                      : "This action will revoke the selected administrator's access. Please verify your identity before proceeding."}
                   </p>
                 </div>
 
@@ -614,6 +632,7 @@ const AdminSettings = () => {
                     <label className={labelStyle}>Admin Email</label>
                     <input
                       type="email"
+                      disabled={!isSuperAdmin}
                       placeholder="admin@seu.edu.bd"
                       value={removeAdminData.email}
                       onChange={(e) =>
@@ -632,6 +651,7 @@ const AdminSettings = () => {
                     <label className={labelStyle}>Varify Your Password</label>
                     <input
                       type="password"
+                      disabled={!isSuperAdmin}
                       placeholder="Enter your password to confirm"
                       value={removeAdminData.password}
                       onChange={(e) =>
@@ -652,6 +672,7 @@ const AdminSettings = () => {
 
                 <button
                   type="submit"
+                  disabled={!isSuperAdmin}
                   className="mt-7 cursor-pointer px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold transition"
                 >
                   <span className="flex items-center gap-2">
